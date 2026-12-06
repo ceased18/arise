@@ -62,29 +62,34 @@ export function HealthSetup({ s, update, lastSync }: { s: State; update: Update;
               </ol>
               <p className="muted">Test: run it, come back here and the step count shows on Body. The first run asks for Health access: allow Steps and Weight. If your steps come out higher than the Health app shows (iPhone + Oura double counting), add the filter <b>Source is</b> your iPhone in step 2.</p>
 
-              <h4>2 · Shortcut “ARISE Check” (the warnings)</h4>
+              <h4>2 · Shortcut “ARISE Check” (quest alerts)</h4>
+              <p className="muted">ARISE writes the alert text itself (with the current penalty at stake) and this shortcut just shows it. It stays silent on rest days and once you’ve finished the day’s session.</p>
               <ol>
                 <li>New shortcut named <b>ARISE Check</b>.</li>
-                <li><b>Run Shortcut</b> › ARISE Sync.</li>
                 <li><b>Get Contents of URL</b> (method GET) with:<Code text={checkUrl} /></li>
-                <li><b>Format Date</b>: Current Date, Custom <span className="mono">yyyy-MM-dd</span>.</li>
-                <li><b>If</b> Contents of URL <b>does not contain</b> <span className="mono">DONE [Formatted Date]</span>:
+                <li><b>Format Date</b>: Current Date, Date Format <b>Custom</b>: <Code text="yyyy-MM-dd-HH" /></li>
+                <li><b>Match Text</b>: pattern below (tap in the <b>Formatted Date</b> variable where shown), in <b>Contents of URL</b>.
+                  <div className="mono code-line">MSG [Formatted Date] ([^|]+)</div></li>
+                <li><b>If</b> Matches <b>has any value</b>:
                   <ul>
-                    <li><b>If</b> Contents of URL <b>contains</b> <span className="mono">TRAIN [Formatted Date]</span> → <b>Show Notification</b>: <span className="mono">[WARNING] Daily Quest incomplete. Clear today’s dungeon before midnight or enter the Penalty Zone.</span></li>
-                    <li><b>Otherwise</b> → <b>If</b> Contents of URL <b>does not contain</b> <span className="mono">ARISE-PLAN</span> → <b>Show Notification</b>: <span className="mono">[SYSTEM] No signal from the player today. Open ARISE.</span></li>
+                    <li><b>Get Item from List</b>: <b>Last Item</b> from Matches.</li>
+                    <li><b>Get Group from Matched Text</b>: <b>Group At Index 1</b> in Item from List.</li>
+                    <li><b>If</b> Group <b>does not contain</b> <span className="mono">NONE</span> → <b>Show Notification</b>: the <b>Group</b> variable, title <span className="mono">ARISE</span>.</li>
                   </ul>
                 </li>
+                <li><b>Otherwise</b> → <b>Show Notification</b>: <span className="mono">[SYSTEM] No signal from the Player. Open ARISE.</span></li>
               </ol>
 
               <h4>3 · Automations</h4>
-              <p>Shortcuts › Automation › <b>+</b> › <b>Time of Day</b>. For each, choose <b>Run Immediately</b> and turn off <b>Notify When Run</b>:</p>
+              <p>Shortcuts › Automation › <b>+</b> › <b>Time of Day</b>. Use these exact times (the alerts are keyed to the hour). For each, choose <b>Run Immediately</b> and turn off <b>Notify When Run</b>:</p>
               <ul>
-                <li><b>8:00 AM</b> › run <b>ARISE Sync</b></li>
-                <li><b>6:00 PM</b> › run <b>ARISE Check</b></li>
-                <li><b>9:00 PM</b> › run <b>ARISE Check</b></li>
-                <li><b>11:45 PM</b> › run <b>ARISE Sync</b> (final step count for the day)</li>
+                <li><b>6:00 AM</b> › <b>ARISE Check</b>: “Daily Quest arrived” on training days</li>
+                <li><b>8:00 AM</b> › <b>ARISE Sync</b></li>
+                <li><b>6:00 PM</b> › <b>ARISE Check</b>: warning, 6 hours left</li>
+                <li><b>9:00 PM</b> › <b>ARISE Check</b>: final warning</li>
+                <li><b>11:45 PM</b> › <b>ARISE Sync</b>: final step count for the day</li>
               </ul>
-              <p className="muted">iPhone locks Health data while the phone is locked, so a timed sync can miss. Opening ARISE, or tapping Sync now, fills the gap. The warnings work off what ARISE sends: it posts your training plan each time you open it, and “done” the moment you finish a session.</p>
+              <p className="muted">iPhone locks Health data while the phone is locked, so a timed sync can miss. Opening ARISE, or tapping Sync now, fills the gap. ARISE refreshes the alerts every time you open it and the moment you finish a session; if you haven’t opened it for 12+ hours you get the “No signal” nudge instead.</p>
               <button className="btn danger small mt" onClick={() => confirm('Turn off Health sync? Your Shortcuts will need the new channel if you turn it back on.') && update(x => ({ ...x, settings: { ...x.settings, relay: '' } }))}>Turn off sync</button>
             </div>
           )}

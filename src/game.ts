@@ -2,6 +2,9 @@ import { State, Macros, addDays, diffDays, parseISO, toISO, today as todayISO } 
 
 export interface Quest { key: string; label: string; xp: number; done: boolean; detail?: string }
 
+/** Penalty for the nth miss in a row (1-based): doubles each time, capped at 8x. */
+export const penaltyFor = (n: number, base: number) => { const k = Math.min(8, 2 ** Math.max(0, n - 1)); return { xp: 100 * k, money: base * k } }
+
 export const XP = { workout: 50, weigh: 10, protein: 20, fiber: 10, steps: 20, calories: 20, allDone: 50, dungeon: 200, miss: -100 }
 
 export const isTraining = (s: State, date: string) => {
@@ -73,6 +76,7 @@ export const rankFor = (level: number) => [...RANKS].reverse().find(r => level >
 export function evaluate(s: State, now = todayISO()) {
   let xp = 0, debt = 0
   const misses: string[] = [], shielded: string[] = [], shieldWeeks = new Set<string>()
+  let run = 0 // misses in a row with no workout in between
   const perfectByWeek: Record<string, number> = {}
   let protFib = 0, stepDays = 0
 
@@ -86,10 +90,11 @@ export function evaluate(s: State, now = todayISO()) {
     if (all) { xp += XP.allDone; perfectByWeek[weekStart(d)] = (perfectByWeek[weekStart(d)] ?? 0) + 1 }
     if (qs.find(q => q.key === 'protein')?.done && qs.find(q => q.key === 'fiber')?.done) protFib++
     if (qs.find(q => q.key === 'steps')?.done) stepDays++
+    if (workedOut(s, d)) run = 0
     if (d < now && isTraining(s, d) && !workedOut(s, d)) {
       const wk = weekStart(d)
       if (!shieldWeeks.has(wk)) { shieldWeeks.add(wk); shielded.push(d) }
-      else { xp += XP.miss; debt += s.settings.penalty; misses.push(d) }
+      else { run++; const p = penaltyFor(run, s.settings.penalty); xp -= p.xp; debt += p.money; misses.push(d) }
     }
   }
   // Weekly dungeon: 5 of 7 perfect days in a finished week
@@ -108,13 +113,16 @@ export function evaluate(s: State, now = todayISO()) {
     else break
   }
 
+  // What failing the next training day would cost
+  const shieldAvailable = !shieldWeeks.has(thisWeek)
+  const nextPenalty = shieldAvailable ? null : penaltyFor((penaltyZone ? run : 0) + 1, s.settings.penalty)
   const prs = prHistory(s)
   xp = Math.max(0, xp)
   const lvl = levelFor(xp)
   return {
-    xp, ...lvl, ...rankFor(lvl.level),
+    xp, ...lvl, ...rankFor(lvl.level), ...(penaltyZone && run >= 3 ? { title: 'Fallen' } : {}),
     debt, owed: Math.max(0, debt - s.debtPaid), misses, shielded,
-    shieldAvailable: !shieldWeeks.has(thisWeek),
+    shieldAvailable, nextPenalty, missRun: penaltyZone ? run : 0,
     penaltyZone, lastMiss, streak, dungeonsCleared,
     weekPerfect: perfectByWeek[thisWeek] ?? 0,
     stats: {

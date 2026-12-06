@@ -3,7 +3,7 @@
 // the app polls it on open. The app posts its training plan and "DONE <date>" so the
 // 6pm/9pm Shortcut can tell whether you still owe a workout.
 import { State, addDays, today } from './store'
-import { isTraining } from './game'
+import { isTraining, workedOut, evaluate } from './game'
 
 const BASE = 'https://ntfy.sh/'
 
@@ -36,10 +36,33 @@ export async function pollHealth(topic: string): Promise<HealthMsg[]> {
 export const post = (topic: string, text: string) =>
   fetch(BASE + topic, { method: 'POST', body: text }).catch(() => {})
 
-/** Training days for the next 7 days plus anything already done today. */
+/** Notification text for each alert slot (date-hour) today and tomorrow. The ARISE Check
+ *  Shortcut runs at 06:00, 18:00 and 21:00 and shows the newest matching line. NONE = stay quiet. */
 export function planText(s: State) {
+  const ev = evaluate(s)
   const t = today()
-  const parts = Array.from({ length: 8 }, (_, i) => addDays(t, i)).map(d => `${isTraining(s, d) ? 'TRAIN' : 'REST'} ${d}`)
-  if (s.sessions.some(x => x.date === t)) parts.push(`DONE ${t}`)
-  return `ARISE-PLAN ${parts.join(' ')}`
+  const parts: string[] = []
+  for (const d of [t, addDays(t, 1)]) {
+    const done = workedOut(s, d)
+    const zone = ev.penaltyZone && d === t
+    const p = ev.nextPenalty
+    const stake = p ? `-${p.xp} XP and $${p.money} debt` : 'your weekly Shield'
+    let am = 'NONE', pm = 'NONE', late = 'NONE'
+    if (!done && zone && isTraining(s, d)) {
+      am = `[PENALTY QUEST] You are in the Penalty Zone and today is a training day. Clear the dungeon to escape. Fail again: ${stake}.`
+      pm = `[WARNING] Penalty Quest incomplete. 6 hours remain. Fail again: ${stake}.`
+      late = `[FINAL WARNING] 3 hours remain. Another miss doubles the penalty: ${stake}.`
+    } else if (!done && zone) {
+      am = `[PENALTY QUEST] You failed your last Daily Quest. A make-up session today gets you out of the Penalty Zone.`
+      pm = `[PENALTY ZONE] Still active. A make-up session tonight clears it. Next missed training day: ${stake}.`
+    } else if (!done && isTraining(s, d)) {
+      am = `[DAILY QUEST ARRIVED] Strength Training: clear today's dungeon (${s.routine.length} exercises). Failure will result in a penalty: ${stake}.`
+      pm = `[WARNING] Daily Quest incomplete. 6 hours remain. At stake: ${stake}.`
+      late = `[FINAL WARNING] 3 hours remain. Fail and enter the Penalty Zone: ${stake}.`
+    }
+    parts.push(`MSG ${d}-06 ${am}`, `MSG ${d}-18 ${pm}`, `MSG ${d}-21 ${late}`)
+    parts.push(`${isTraining(s, d) ? 'TRAIN' : 'REST'} ${d}`)
+    if (done) parts.push(`DONE ${d}`)
+  }
+  return `ARISE-PLAN | ${parts.join(' | ')} |`
 }

@@ -3,7 +3,7 @@ import Model, { IExerciseData, Muscle } from 'react-body-highlighter'
 import { State, today, addDays, diffDays } from './store'
 import { quests, isTraining, workedOut, weekStart, e1rm, dayTotals, evaluate } from './game'
 import { allPhotos, putPhoto, deletePhoto, Photo } from './db'
-import { awaken, shrink } from './image'
+import { squareCrop, shrink } from './image'
 
 // ---------------- rank colors ----------------
 export const RANK_COLORS: Record<string, [number, number, number]> = {
@@ -22,7 +22,7 @@ export function AvatarCard({ s, ev }: { s: State; ev: ReturnType<typeof evaluate
   const pick = async (file: File) => {
     setBusy(true)
     try {
-      const data = await awaken(file, RANK_COLORS[ev.rank])
+      const data = await squareCrop(file)
       await putPhoto({ id: 'avatar', date: today(), kind: 'avatar', data })
       setAvatar(data)
     } finally { setBusy(false) }
@@ -30,8 +30,9 @@ export function AvatarCard({ s, ev }: { s: State; ev: ReturnType<typeof evaluate
 
   return (
     <div className="avatar-card" style={{ ['--rk' as string]: rgb }}>
-      <div className={`avatar tier${tier}`} onClick={() => input.current?.click()}>
-        {avatar ? <img src={avatar} alt="Player avatar" /> : <div className="avatar-empty">{busy ? 'AWAKENING…' : '+ Upload a photo of yourself'}</div>}
+      <div className={`avatar tier${tier}`} style={{ ['--aura' as string]: String(0.65 + tier * 0.07) }} onClick={() => input.current?.click()}>
+        <span className="aura" /><span className="aura flame" />
+        {avatar ? <img src={avatar} alt="Player avatar" /> : <div className="avatar-empty">{busy ? 'LOADING…' : '+ Upload a photo of yourself'}</div>}
         {Array.from({ length: tier + 1 }, (_, i) => <span key={i} className="ring" style={{ animationDelay: `${i * 0.6}s` }} />)}
         <div className="avatar-rank">{ev.rank}</div>
       </div>
@@ -41,7 +42,7 @@ export function AvatarCard({ s, ev }: { s: State; ev: ReturnType<typeof evaluate
         <div className="big">{s.settings.name}</div>
         <div className="small" style={{ color: `rgb(${rgb})` }}>{ev.title}</div>
         <div className="mono small muted mt">LV. {ev.level} · {ev.xp.toLocaleString()} XP</div>
-        {avatar && <button className="btn small mt" onClick={() => input.current?.click()}>{busy ? 'Awakening…' : 'New photo'}</button>}
+        {avatar && <button className="btn small mt" onClick={() => input.current?.click()}>{busy ? 'Saving…' : 'New photo'}</button>}
       </div>
     </div>
   )

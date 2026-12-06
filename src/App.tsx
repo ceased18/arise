@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, today, State, Food, uid, addDays, initialState } from './store'
-import { evaluate, quests, dayTotals, weightSeries, projectGoal, isTraining, weekStart, XP } from './game'
+import { penaltyFor, evaluate, quests, dayTotals, weightSeries, projectGoal, isTraining, weekStart, XP } from './game'
 import { Workout } from './Workout'
 import { AvatarCard, SystemLog, Heatmap, WeeklyReport, ProgressPics, lastMonday } from './extras'
 import { fx, setSoundOn } from './fx'
@@ -86,7 +86,10 @@ export default function App() {
 
   // penalty-zone warning once per app open
   useEffect(() => {
-    if (ev.penaltyZone) notify('[PENALTY ZONE]', `You missed the dungeon on ${ev.lastMiss}. -100 XP, $${s.settings.penalty} added to your debt. Complete a make-up session to escape.`, 'red')
+    if (ev.penaltyZone) {
+      const p = penaltyFor(ev.missRun, s.settings.penalty)
+      notify('[PENALTY ZONE]', `Daily Quest failed on ${ev.lastMiss}${ev.missRun > 1 ? ` (${ev.missRun} in a row)` : ''}. −${p.xp} XP, $${p.money} added to your debt. Penalty Quest: complete a make-up session to escape. Miss again and the penalty doubles.`, 'red')
+    }
   }, [])
 
   return (
@@ -148,7 +151,8 @@ function Status({ s, ev, go, setAnchor, openReport }: { s: State; ev: ReturnType
       {ev.penaltyZone && (
         <div className="window alert">
           <div className="win-title">[ PENALTY ZONE ]</div>
-          <p>Missed dungeon: {ev.lastMiss}. Make-up quest: complete a workout to escape.</p>
+          <p>Daily Quest failed: {ev.lastMiss}{ev.missRun > 1 ? ` · ${ev.missRun} misses in a row` : ''}.</p>
+          <p className="small">PENALTY QUEST: complete a make-up session to escape. Each miss in a row doubles the penalty{ev.missRun >= 3 ? '. Title revoked: you are Fallen until you escape.' : '.'}</p>
           <button className="btn primary full" onClick={() => go('train')}>Begin make-up quest</button>
         </div>
       )}
@@ -176,7 +180,11 @@ function Status({ s, ev, go, setAnchor, openReport }: { s: State; ev: ReturnType
           <span className="mono small glow">{left}</span>
         </div>
         <div className="row between">
-          <div className="muted small">{isTraining(s, t) ? 'Training day. Fail the workout and a penalty will be issued.' : 'Rest day. Recover, eat, walk.'}</div>
+          <div className="muted small">{isTraining(s, t) ? 'Training day. Failure to clear the dungeon will result in a penalty.' : 'Rest day. Recover, eat, walk.'}
+            {isTraining(s, t) && !s.sessions.some(x => x.date === t) && (
+              <div className={ev.nextPenalty ? 'red-text' : 'glow'}>{ev.nextPenalty ? `At stake: −${ev.nextPenalty.xp} XP · $${ev.nextPenalty.money}` : 'Shield ready: it will absorb one miss this week.'}</div>
+            )}
+          </div>
           {!s.sessions.some(x => x.date === t) && (
             <button className="btn small" onClick={() => swapDay(t)}>{isTraining(s, t) ? 'Make rest day' : 'Make training day'}</button>
           )}
