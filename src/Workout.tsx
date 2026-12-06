@@ -51,7 +51,10 @@ export function Workout({ s, update, notify }: { s: State; update: Update; notif
 
   return (
     <div className="screen">
-      <SessionHeader a={a} />
+      <SessionHeader a={a} onExit={() => {
+        const logged = a.exercises.some(e => e.sets.some(isSetFilled))
+        if (!logged || confirm('Leave and throw away the sets you entered?')) update(st => ({ ...st, active: null }))
+      }} />
       <RestTimer />
       {a.exercises.map((ex, i) => (
         <ExerciseCard key={i} ex={ex} last={lastSetsFor(s, ex.name)}
@@ -75,13 +78,16 @@ export function Workout({ s, update, notify }: { s: State; update: Update; notif
   )
 }
 
-function SessionHeader({ a }: { a: Session }) {
+function SessionHeader({ a, onExit }: { a: Session; onExit: () => void }) {
   const [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(t) }, [])
   const sets = a.exercises.reduce((n, e) => n + e.sets.filter(isSetFilled).length, 0)
   return (
     <div className="window">
-      <div className="win-title">[ DUNGEON IN PROGRESS ]</div>
+      <div className="row between">
+        <div className="win-title">[ DUNGEON IN PROGRESS ]</div>
+        <button className="btn small" onClick={onExit}>{sets ? 'Exit' : '← Back'}</button>
+      </div>
       <div className="row between">
         <div className="big mono">{mmss((Date.now() - a.startedAt) / 1000)}</div>
         <div className="muted">{sets} sets logged</div>

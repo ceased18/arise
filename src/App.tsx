@@ -30,7 +30,7 @@ export default function App() {
   return (
     <div className={`app ${ev.penaltyZone ? 'red' : ''}`}>
       <main>
-        {tab === 'status' && <Status s={s} ev={ev} go={setTab} />}
+        {tab === 'status' && <Status s={s} ev={ev} go={setTab} setAnchor={(d, off) => update(st => ({ ...st, settings: { ...st.settings, anchor: d, anchorOffset: off } }))} />}
         {tab === 'train' && <Workout s={s} update={update} notify={notify} />}
         {tab === 'body' && <Body s={s} update={update} notify={notify} />}
         {tab === 'food' && <FoodScreen s={s} update={update} />}
@@ -65,7 +65,7 @@ function useCountdown() {
   return `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
 }
 
-function Status({ s, ev, go }: { s: State; ev: ReturnType<typeof evaluate>; go: (t: Tab) => void }) {
+function Status({ s, ev, go, setAnchor }: { s: State; ev: ReturnType<typeof evaluate>; go: (t: Tab) => void; setAnchor: (d: string, off: 0 | 1) => void }) {
   const t = today()
   const qs = quests(s, t)
   const left = useCountdown()
@@ -75,6 +75,11 @@ function Status({ s, ev, go }: { s: State; ev: ReturnType<typeof evaluate>; go: 
   const pct = Math.max(0, Math.min(1, (st.startWeight - cur) / (st.startWeight - st.goalWeight)))
   const goTo: Record<string, Tab> = { workout: 'train', weigh: 'body', steps: 'body', protein: 'food', fiber: 'food', calories: 'food' }
   const wk = weekStart(t)
+  // Flip today's parity: moves the every-other-day schedule by one day from today on
+  const swapDay = (d: string) => {
+    if (!confirm(isTraining(s, d) ? 'Make today a rest day? Training moves to tomorrow, then every other day.' : 'Make today a training day? Then every other day after.')) return
+    setAnchor(d, isTraining(s, d) ? 1 : 0)
+  }
   return (
     <div className="screen">
       {ev.penaltyZone && (
@@ -114,7 +119,12 @@ function Status({ s, ev, go }: { s: State; ev: ReturnType<typeof evaluate>; go: 
           <div className="win-title">[ DAILY QUEST ]</div>
           <span className="mono small glow">{left}</span>
         </div>
-        <div className="muted small">{isTraining(s, t) ? 'Training day. Fail the workout and a penalty will be issued.' : 'Rest day. Recover, eat, walk.'}</div>
+        <div className="row between">
+          <div className="muted small">{isTraining(s, t) ? 'Training day. Fail the workout and a penalty will be issued.' : 'Rest day. Recover, eat, walk.'}</div>
+          {!s.sessions.some(x => x.date === t) && (
+            <button className="btn small" onClick={() => swapDay(t)}>{isTraining(s, t) ? 'Make rest day' : 'Make training day'}</button>
+          )}
+        </div>
         {qs.map(q => (
           <button key={q.key} className={`quest ${q.done ? 'done' : ''}`} onClick={() => go(goTo[q.key])}>
             <span className="box">{q.done ? '✓' : ''}</span>
@@ -351,7 +361,7 @@ function More({ s, update, setAll, owed }: { s: State; update: Update; setAll: (
       <div className="window">
         <div className="win-title">[ PLAYER ]</div>
         <label className="field"><span>Name</span><input defaultValue={st.name} onBlur={e => set('name', e.target.value || 'Player')} /></label>
-        <label className="field"><span>First training day</span><input type="date" value={st.startDate} onChange={e => e.target.value && set('startDate', e.target.value)} /></label>
+        <label className="field"><span>First training day</span><input type="date" value={st.startDate} onChange={e => e.target.value && update(x => ({ ...x, settings: { ...x.settings, startDate: e.target.value, anchor: undefined, anchorOffset: undefined } }))} /></label>
         <div className="muted small">You train every other day counting from this date. XP is counted from here too.</div>
         {(['startWeight', 'goalWeight', 'weeklyLoss', 'cal', 'protein', 'fiber', 'steps', 'penalty'] as const).map(num)}
       </div>

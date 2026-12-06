@@ -21,6 +21,9 @@ export interface Settings {
   fiber: number
   steps: number
   penalty: number
+  /** From this date on, training days follow anchor (+1 day if anchorOffset). Earlier days keep startDate's pattern. */
+  anchor?: string
+  anchorOffset?: 0 | 1
 }
 
 export interface State {

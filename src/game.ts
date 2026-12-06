@@ -5,8 +5,10 @@ export interface Quest { key: string; label: string; xp: number; done: boolean; 
 export const XP = { workout: 50, weigh: 10, protein: 20, fiber: 10, steps: 20, calories: 20, allDone: 50, dungeon: 200, miss: -100 }
 
 export const isTraining = (s: State, date: string) => {
-  const d = diffDays(s.settings.startDate, date)
-  return d >= 0 && d % 2 === 0
+  const { startDate, anchor, anchorOffset = 0 } = s.settings
+  if (diffDays(startDate, date) < 0) return false
+  const d = anchor && date >= anchor ? diffDays(anchor, date) + anchorOffset : diffDays(startDate, date)
+  return d % 2 === 0
 }
 export const workedOut = (s: State, date: string) => s.sessions.some(x => x.date === date)
 
