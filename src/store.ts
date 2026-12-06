@@ -8,7 +8,8 @@ export interface Session { id: string; date: string; startedAt: number; finished
 export interface Macros { cal: number; p: number; c: number; f: number; fib: number }
 /** A saved food. `per` says what the macros are for: one serving, or 100 g. */
 export interface Food extends Macros { id: string; name: string; per: 'serving' | '100g' }
-export interface FoodEntry extends Macros { id: string; name: string; label: string }
+export interface FoodEntry extends Macros { id: string; name: string; label: string; at?: number }
+export interface LogLine { at: number; title: string; body?: string; tone?: 'red' | 'gold' }
 
 export interface Settings {
   name: string
@@ -24,6 +25,7 @@ export interface Settings {
   /** From this date on, training days follow anchor (+1 day if anchorOffset). Earlier days keep startDate's pattern. */
   anchor?: string
   anchorOffset?: 0 | 1
+  sound: boolean
 }
 
 export interface State {
@@ -38,6 +40,9 @@ export interface State {
   foods: Food[]
   debtPaid: number
   seenLevel: number
+  log: LogLine[]
+  reportSeen: string // Monday of the last week whose report was shown
+  migrated: number
 }
 
 // ---------- dates (local time, YYYY-MM-DD) ----------
@@ -82,16 +87,19 @@ const DEFAULT_FOODS: Food[] = [
 export const initialState = (): State => ({
   v: 1,
   settings: {
-    name: 'Player',
+    name: 'Ishrak Hossain',
     startDate: today(),
     startWeight: 162,
     goalWeight: 145,
-    weeklyLoss: 1,
-    cal: 2000,
+    weeklyLoss: 1.5,
+    cal: 1680,
     protein: 160,
     fiber: 30,
     steps: 10000,
     penalty: 10,
+    sound: true,
+    anchor: '2026-12-04',
+    anchorOffset: 0,
   },
   routine: DEFAULT_ROUTINE,
   sessions: [],
@@ -102,6 +110,9 @@ export const initialState = (): State => ({
   foods: DEFAULT_FOODS,
   debtPaid: 0,
   seenLevel: 1,
+  log: [],
+  reportSeen: '',
+  migrated: 1,
 })
 
 const KEY = 'arise-state-v1'
@@ -109,9 +120,22 @@ const KEY = 'arise-state-v1'
 export function load(): State {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return { ...initialState(), ...JSON.parse(raw) }
+    if (raw) return migrate({ ...initialState(), migrated: 0, ...JSON.parse(raw) })
   } catch { /* fall through */ }
   return initialState()
+}
+
+/** One-time fixes for data saved by older versions. */
+function migrate(s: State): State {
+  const st = { ...initialState().settings, ...s.settings }
+  if ((s.migrated ?? 0) < 1) {
+    if (st.name === 'Player') st.name = 'Ishrak Hossain'
+    if (st.cal === 2000) st.cal = 1680
+    if (st.weeklyLoss === 1) st.weeklyLoss = 1.5
+    // Last workout was 2026-12-04, so training runs every other day from then.
+    if (!s.sessions.length) { st.anchor = '2026-12-04'; st.anchorOffset = 0 }
+  }
+  return { ...s, settings: st, migrated: 1 }
 }
 
 export function useStore() {

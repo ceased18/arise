@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { State, Session, SetEntry, RIR, ExLog, uid, today, lastSetsFor, isSetFilled } from './store'
 import { e1rm, isTraining, prHistory } from './game'
+import { MuscleMap, StrengthCharts } from './extras'
+import { fx } from './fx'
 
 type Update = (fn: (s: State) => State) => void
 const RIRS: RIR[] = ['F', '0', '1', '2', '3']
@@ -140,13 +142,13 @@ function ExerciseCard({ ex, last, onChange, onRemove, onMove }: {
           <input inputMode="decimal" placeholder={last?.[i]?.weight ?? ''} value={st.weight} onChange={e => setSet(i, { weight: e.target.value })} />
           <input inputMode="numeric" placeholder={last?.[i]?.reps ?? ''} value={st.reps} onChange={e => setSet(i, { reps: e.target.value })} />
           <div className="rir">
-            {RIRS.map(r => <button key={r} className={st.rir === r ? 'on' : ''} onClick={() => setSet(i, { rir: st.rir === r ? '' : r })}>{r}</button>)}
+            {RIRS.map(r => <button key={r} className={st.rir === r ? 'on' : ''} onClick={() => { fx.tap(); setSet(i, { rir: st.rir === r ? '' : r }) }}>{r}</button>)}
           </div>
           <button className="icon small" onClick={() => onChange({ ...ex, sets: ex.sets.filter((_, j) => j !== i) })} aria-label="Delete set">−</button>
         </div>
       ))}
       <div className="row gap">
-        <button className="btn" disabled={!last} onClick={() => last && onChange({ ...ex, sets: last.map(x => ({ ...x })) })}>Same as last</button>
+        <button className="btn" disabled={!last} onClick={() => { if (!last) return; fx.tap(); onChange({ ...ex, sets: last.map(x => ({ ...x })) }) }}>Same as last</button>
         <button className="btn" onClick={() => {
           const prev = ex.sets[ex.sets.length - 1]
           onChange({ ...ex, sets: [...ex.sets, prev ? { ...prev } : blank()] })
@@ -190,6 +192,8 @@ function NoSession({ s, start, update }: { s: State; start: () => void; update: 
         <button className="btn primary full" onClick={start}>Start session</button>
         <p className="muted small">{s.routine.length} exercises loaded from your routine. Edit it in More.</p>
       </div>
+      <MuscleMap s={s} />
+      <StrengthCharts s={s} />
       <div className="win-title pad">HISTORY</div>
       {!hist.length && <p className="muted pad">No sessions yet.</p>}
       {hist.map(h => {

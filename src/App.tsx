@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore, today, State, Food, uid, addDays, initialState } from './store'
 import { evaluate, quests, dayTotals, weightSeries, projectGoal, isTraining, weekStart, XP } from './game'
 import { Workout } from './Workout'
+import { AvatarCard, SystemLog, Heatmap, WeeklyReport, ProgressPics, lastMonday } from './extras'
+import { fx, setSoundOn } from './fx'
 
 type Tab = 'status' | 'train' | 'body' | 'food' | 'more'
 type Update = (fn: (s: State) => State) => void
@@ -11,12 +13,29 @@ export default function App() {
   const [s, update, setAll] = useStore()
   const [tab, setTab] = useState<Tab>(s.active ? 'train' : 'status')
   const [msgs, setMsgs] = useState<Msg[]>([])
-  const notify = (title: string, body?: string, tone?: Msg['tone']) => setMsgs(m => [...m, { id: uid(), title, body, tone }])
+  setSoundOn(s.settings.sound)
+  const notify = (title: string, body?: string, tone?: Msg['tone']) => {
+    setMsgs(m => [...m, { id: uid(), title, body, tone }])
+    update(st => ({ ...st, log: [...st.log, { at: Date.now(), title, body, tone }].slice(-300) }))
+    if (title.includes('LEVEL')) fx.level()
+    else if (tone === 'gold') fx.record()
+    else if (tone === 'red') fx.warn()
+    else fx.quest()
+  }
   const ev = evaluate(s)
+  const [report, setReport] = useState<string | null>(null)
+  const shownLevel = useRef(0)
+
+  // Weekly report pops up once, the first time you open the app in a new week
+  useEffect(() => {
+    const lm = lastMonday()
+    if (s.reportSeen !== lm && addDays(lm, 6) >= s.settings.startDate) { setReport(lm); update(st => ({ ...st, reportSeen: lm })) }
+  }, [])
 
   // level-up window
   useEffect(() => {
-    if (ev.level > s.seenLevel) {
+    if (ev.level > s.seenLevel && shownLevel.current !== ev.level) {
+      shownLevel.current = ev.level
       notify('[LEVEL UP]', `You are now Level ${ev.level}. Rank ${ev.rank}: ${ev.title}.`, 'gold')
       update(st => ({ ...st, seenLevel: ev.level }))
     } else if (ev.level < s.seenLevel) update(st => ({ ...st, seenLevel: ev.level }))
@@ -30,10 +49,10 @@ export default function App() {
   return (
     <div className={`app ${ev.penaltyZone ? 'red' : ''}`}>
       <main>
-        {tab === 'status' && <Status s={s} ev={ev} go={setTab} setAnchor={(d, off) => update(st => ({ ...st, settings: { ...st.settings, anchor: d, anchorOffset: off } }))} />}
+        {tab === 'status' && <Status s={s} ev={ev} go={setTab} openReport={setReport} setAnchor={(d, off) => update(st => ({ ...st, settings: { ...st.settings, anchor: d, anchorOffset: off } }))} />}
         {tab === 'train' && <Workout s={s} update={update} notify={notify} />}
         {tab === 'body' && <Body s={s} update={update} notify={notify} />}
-        {tab === 'food' && <FoodScreen s={s} update={update} />}
+        {tab === 'food' && <FoodScreen s={s} update={update} notify={notify} />}
         {tab === 'more' && <More s={s} update={update} setAll={setAll} owed={ev.owed} />}
       </main>
       <nav>
@@ -43,6 +62,7 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {report && <WeeklyReport s={s} monday={report} onClose={() => setReport(null)} />}
       {msgs[0] && (
         <div className="overlay" onClick={() => setMsgs(m => m.slice(1))}>
           <div className={`window popup ${msgs[0].tone ?? ''}`}>
@@ -65,7 +85,7 @@ function useCountdown() {
   return `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
 }
 
-function Status({ s, ev, go, setAnchor }: { s: State; ev: ReturnType<typeof evaluate>; go: (t: Tab) => void; setAnchor: (d: string, off: 0 | 1) => void }) {
+function Status({ s, ev, go, setAnchor, openReport }: { s: State; ev: ReturnType<typeof evaluate>; go: (t: Tab) => void; openReport: (m: string) => void; setAnchor: (d: string, off: 0 | 1) => void }) {
   const t = today()
   const qs = quests(s, t)
   const left = useCountdown()
@@ -91,14 +111,7 @@ function Status({ s, ev, go, setAnchor }: { s: State; ev: ReturnType<typeof eval
       )}
       <div className="window">
         <div className="win-title">[ STATUS ]</div>
-        <div className="row between">
-          <div>
-            <div className="muted small">NAME</div>
-            <div className="big">{st.name}</div>
-            <div className="muted small">TITLE · {ev.title}</div>
-          </div>
-          <div className="rank">{ev.rank}</div>
-        </div>
+        <AvatarCard s={s} ev={ev} />
         <div className="row between mt">
           <span className="mono">LV. {ev.level}</span>
           <span className="muted small mono">{ev.into}/{ev.need} XP</span>
@@ -155,6 +168,12 @@ function Status({ s, ev, go, setAnchor }: { s: State; ev: ReturnType<typeof eval
         <div className="bar"><div style={{ width: `${pct * 100}%` }} /></div>
         <div className="muted small">{(st.startWeight - cur).toFixed(1)} lost · {(cur - st.goalWeight).toFixed(1)} to go</div>
       </div>
+      <SystemLog s={s} />
+      <Heatmap s={s} />
+      <div className="row gap">
+        <button className="btn grow" onClick={() => openReport(weekStart(t))}>This week's report</button>
+        <button className="btn grow" onClick={() => openReport(addDays(weekStart(t), -7))}>Last week's</button>
+      </div>
     </div>
   )
 }
@@ -175,7 +194,9 @@ function Body({ s, update, notify }: { s: State; update: Update; notify: (t: str
   }
   const saveSteps = () => {
     const n = parseInt(steps); if (isNaN(n)) return
+    const hit = n >= st.steps && (s.steps[t] ?? 0) < st.steps
     update(x => ({ ...x, steps: { ...x.steps, [t]: n } }))
+    if (hit) notify('[QUEST COMPLETE]', `${n.toLocaleString()} steps. +20 XP`)
   }
   return (
     <div className="screen">
@@ -202,6 +223,7 @@ function Body({ s, update, notify }: { s: State; update: Update; notify: (t: str
         </div>
         <div className="legend small"><span className="k raw" />daily <span className="k avg" />7-day avg <span className="k goal" />target pace</div>
       </div>
+      <ProgressPics />
       <div className="window">
         <div className="win-title">[ LOG ]</div>
         {[...ser].reverse().slice(0, 30).map(p => (
@@ -242,7 +264,7 @@ function Chart({ s }: { s: State }) {
 }
 
 // ---------------- FOOD ----------------
-function FoodScreen({ s, update }: { s: State; update: Update }) {
+function FoodScreen({ s, update, notify }: { s: State; update: Update; notify: (t: string, b?: string, tone?: 'red' | 'gold') => void }) {
   const t = today()
   const tot = dayTotals(s, t)
   const st = s.settings
@@ -252,8 +274,14 @@ function FoodScreen({ s, update }: { s: State; update: Update }) {
   const [custom, setCustom] = useState({ name: '', cal: '', p: '', c: '', f: '', fib: '' })
   const [save, setSave] = useState(false)
 
-  const log = (e: { name: string; label: string; cal: number; p: number; c: number; f: number; fib: number }) =>
-    update(x => ({ ...x, food: { ...x.food, [t]: [...(x.food[t] ?? []), { id: uid(), ...e }] } }))
+  const log = (e: { name: string; label: string; cal: number; p: number; c: number; f: number; fib: number }) => {
+    const before = quests(s, t)
+    const after = quests({ ...s, food: { ...s.food, [t]: [...entries, { id: 'x', ...e }] } }, t)
+    update(x => ({ ...x, food: { ...x.food, [t]: [...(x.food[t] ?? []), { id: uid(), at: Date.now(), ...e }] } }))
+    const newly = after.filter(q => q.done && !before.find(b => b.key === q.key)?.done && q.key !== 'calories')
+    if (newly.length) newly.forEach(q => notify('[QUEST COMPLETE]', `${q.label}. +${q.xp} XP`))
+    else { fx.tap(); update(x => ({ ...x, log: [...x.log, { at: Date.now(), title: 'FOOD', body: `${e.name} ${e.label} · ${Math.round(e.cal)} kcal, ${Math.round(e.p)}g protein` }].slice(-300) })) }
+  }
 
   const addPicked = () => {
     if (!pick) return
@@ -292,6 +320,7 @@ function FoodScreen({ s, update }: { s: State; update: Update }) {
 
       <div className="window">
         <div className="win-title">QUICK ADD</div>
+        <div className="muted small" style={{ marginTop: -4, marginBottom: 8 }}>Add or edit staples in More › Staples, or tick “save as staple” below.</div>
         <div className="grid2">
           {s.foods.map(f => (
             <button key={f.id} className={`btn ${pick?.id === f.id ? 'primary' : ''}`} onClick={() => { setPick(f); setAmt(f.per === '100g' ? '' : '1') }}>
@@ -364,7 +393,9 @@ function More({ s, update, setAll, owed }: { s: State; update: Update; setAll: (
         <label className="field"><span>First training day</span><input type="date" value={st.startDate} onChange={e => e.target.value && update(x => ({ ...x, settings: { ...x.settings, startDate: e.target.value, anchor: undefined, anchorOffset: undefined } }))} /></label>
         <div className="muted small">You train every other day counting from this date. XP is counted from here too.</div>
         {(['startWeight', 'goalWeight', 'weeklyLoss', 'cal', 'protein', 'fiber', 'steps', 'penalty'] as const).map(num)}
+        <label className="check"><input type="checkbox" checked={st.sound} onChange={e => set('sound', e.target.checked)} /> Sounds and haptics</label>
       </div>
+      <CalorieAdvisor s={s} apply={n => set('cal', n)} />
 
       <div className="window">
         <div className="win-title">[ DEBT LEDGER ]</div>
@@ -383,6 +414,7 @@ function More({ s, update, setAll, owed }: { s: State; update: Update; setAll: (
       <div className="window">
         <div className="win-title">[ STAPLES ]</div>
         <div className="muted small">Macros per serving or per 100g. Match these to your labels.</div>
+        <button className="btn primary full mt" onClick={() => update(x => ({ ...x, foods: [{ id: uid(), name: 'New staple', per: 'serving', cal: 0, p: 0, c: 0, f: 0, fib: 0 }, ...x.foods] }))}>+ Add staple</button>
         {s.foods.map(f => (
           <div className="staple" key={f.id}>
             <div className="row gap">
@@ -408,6 +440,41 @@ function More({ s, update, setAll, owed }: { s: State; update: Update; setAll: (
         </div>
         <button className="btn danger full mt" onClick={() => confirm('Erase ALL data? This cannot be undone.') && setAll(initialState())}>Reset everything</button>
       </div>
+    </div>
+  )
+}
+
+// ---------------- CALORIES ----------------
+/** Maintenance estimate: from your own logged food + weight trend once there's 14+ days of both, else bodyweight × 15. */
+function CalorieAdvisor({ s, apply }: { s: State; apply: (n: number) => void }) {
+  const st = s.settings
+  const ser = weightSeries(s)
+  const latest = ser[ser.length - 1]
+  const w = latest?.avg ?? st.startWeight
+  let tdee = Math.round(w * 15), how = 'estimate: bodyweight × 15 for lifting + ~10k steps'
+  if (ser.length >= 2) {
+    const end = latest.date, startD = addDays(end, -20)
+    const first = ser.find(p => p.date >= startD)!
+    const span = Math.max(1, (new Date(end).getTime() - new Date(first.date).getTime()) / 864e5)
+    const days = Array.from({ length: Math.round(span) + 1 }, (_, i) => addDays(first.date, i)).filter(d => (s.food[d]?.length ?? 0) > 0)
+    if (span >= 14 && days.length >= 10) {
+      const intake = days.reduce((a, d) => a + dayTotals(s, d).cal, 0) / days.length
+      tdee = Math.round(intake + ((first.avg - latest.avg) * 3500) / span)
+      how = `measured from your last ${Math.round(span)} days of food + weight`
+    }
+  }
+  const target = Math.round((tdee - st.weeklyLoss * 500) / 10) * 10
+  const pct = (st.weeklyLoss / w) * 100
+  return (
+    <div className="window">
+      <div className="win-title">[ CALORIE TARGET ]</div>
+      <div className="row between"><span>Maintenance</span><b className="mono">~{tdee.toLocaleString()}</b></div>
+      <div className="muted small">{how}</div>
+      <div className="row between mt"><span>To lose {st.weeklyLoss} lb/week</span><b className="mono glow">{target.toLocaleString()} kcal</b></div>
+      {pct > 1 && <div className="small red-text mt">That's {pct.toFixed(1)}% of your bodyweight a week. Above ~1% you start losing muscle and the hunger gets hard to stick with. 1–1.5 lb/week is the sweet spot at your size.</div>}
+      {target < 1500 && <div className="small red-text mt">Under 1,500 kcal is hard to hit 160g protein and fiber on. Consider a slower rate.</div>}
+      <button className="btn full mt" disabled={target === st.cal} onClick={() => apply(target)}>{target === st.cal ? 'Using this target' : `Use ${target.toLocaleString()} kcal`}</button>
+      <div className="muted small mt">After 2 weeks of logging food and weight this switches to your real numbers.</div>
     </div>
   )
 }
