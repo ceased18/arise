@@ -4,6 +4,8 @@ import { evaluate, quests, dayTotals, weightSeries, projectGoal, isTraining, wee
 import { Workout } from './Workout'
 import { AvatarCard, SystemLog, Heatmap, WeeklyReport, ProgressPics, lastMonday } from './extras'
 import { fx, setSoundOn } from './fx'
+import { pollHealth, post, planText } from './relay'
+import { HealthSetup, ClaudeSetup, ClaudeFood } from './Setup'
 
 type Tab = 'status' | 'train' | 'body' | 'food' | 'more'
 type Update = (fn: (s: State) => State) => void
@@ -25,6 +27,47 @@ export default function App() {
   const ev = evaluate(s)
   const [report, setReport] = useState<string | null>(null)
   const shownLevel = useRef(0)
+  const [lastSync, setLastSync] = useState<number | null>(null)
+
+  // ---- Health sync relay ----
+  const relay = s.settings.relay
+  const sRef = useRef(s); sRef.current = s
+  const plan = planText(s)
+  useEffect(() => {
+    if (!relay) return
+    const sync = async () => {
+      try {
+        const msgs = await pollHealth(relay)
+        if (!msgs.length) return
+        setLastSync(msgs[msgs.length - 1].time)
+        const cur = sRef.current, t = today()
+        const steps = { ...cur.steps }, weights = { ...cur.weights }
+        for (const m of msgs) {
+          if (m.steps != null) steps[m.date] = Math.max(steps[m.date] ?? 0, Math.round(m.steps))
+          if (m.weight && weights[m.date] == null && m.weight > 50 && m.weight < 600) weights[m.date] = Math.round(m.weight * 10) / 10
+        }
+        const goal = cur.settings.steps
+        if ((cur.steps[t] ?? 0) < goal && (steps[t] ?? 0) >= goal) notify('[QUEST COMPLETE]', `${steps[t].toLocaleString()} steps synced from Health. +20 XP`)
+        if (cur.weights[t] == null && weights[t] != null) notify('[QUEST COMPLETE]', `Weigh-in synced from Health: ${weights[t]} lbs. +10 XP`)
+        update(x => ({ ...x, steps: { ...x.steps, ...steps }, weights: { ...weights, ...x.weights } }))
+      } catch { /* offline */ }
+    }
+    const postPlan = () => { post(relay, planText(sRef.current)); update(x => ({ ...x, planPosted: Date.now() })) }
+    sync()
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') return
+      sync()
+      if (Date.now() - sRef.current.planPosted > 3 * 3600e3) postPlan()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [relay])
+  // post the plan whenever it changes (app open, day swap, workout finished)
+  useEffect(() => {
+    if (!relay) return
+    const t = setTimeout(() => { post(relay, plan); update(x => ({ ...x, planPosted: Date.now() })) }, 800)
+    return () => clearTimeout(t)
+  }, [relay, plan])
 
   // Weekly report pops up once, the first time you open the app in a new week
   useEffect(() => {
@@ -53,7 +96,7 @@ export default function App() {
         {tab === 'train' && <Workout s={s} update={update} notify={notify} />}
         {tab === 'body' && <Body s={s} update={update} notify={notify} />}
         {tab === 'food' && <FoodScreen s={s} update={update} notify={notify} />}
-        {tab === 'more' && <More s={s} update={update} setAll={setAll} owed={ev.owed} />}
+        {tab === 'more' && <More s={s} update={update} setAll={setAll} owed={ev.owed} lastSync={lastSync} />}
       </main>
       <nav>
         {(['status', 'train', 'body', 'food', 'more'] as Tab[]).map(t => (
@@ -274,14 +317,19 @@ function FoodScreen({ s, update, notify }: { s: State; update: Update; notify: (
   const [custom, setCustom] = useState({ name: '', cal: '', p: '', c: '', f: '', fib: '' })
   const [save, setSave] = useState(false)
 
-  const log = (e: { name: string; label: string; cal: number; p: number; c: number; f: number; fib: number }) => {
+  type NewFood = { name: string; label: string; cal: number; p: number; c: number; f: number; fib: number }
+  const logMany = (es: NewFood[]) => {
+    const add = es.map(e => ({ id: uid(), at: Date.now(), ...e }))
     const before = quests(s, t)
-    const after = quests({ ...s, food: { ...s.food, [t]: [...entries, { id: 'x', ...e }] } }, t)
-    update(x => ({ ...x, food: { ...x.food, [t]: [...(x.food[t] ?? []), { id: uid(), at: Date.now(), ...e }] } }))
+    const after = quests({ ...s, food: { ...s.food, [t]: [...entries, ...add] } }, t)
+    update(x => ({ ...x, food: { ...x.food, [t]: [...(x.food[t] ?? []), ...add] } }))
     const newly = after.filter(q => q.done && !before.find(b => b.key === q.key)?.done && q.key !== 'calories')
+    const sum = (k: 'cal' | 'p') => Math.round(es.reduce((a, e) => a + e[k], 0))
+    update(x => ({ ...x, log: [...x.log, { at: Date.now(), title: 'FOOD', body: `${es.map(e => `${e.name} ${e.label}`).join(', ')} · ${sum('cal')} kcal, ${sum('p')}g protein` }].slice(-300) }))
     if (newly.length) newly.forEach(q => notify('[QUEST COMPLETE]', `${q.label}. +${q.xp} XP`))
-    else { fx.tap(); update(x => ({ ...x, log: [...x.log, { at: Date.now(), title: 'FOOD', body: `${e.name} ${e.label} · ${Math.round(e.cal)} kcal, ${Math.round(e.p)}g protein` }].slice(-300) })) }
+    else fx.tap()
   }
+  const log = (e: NewFood) => logMany([e])
 
   const addPicked = () => {
     if (!pick) return
@@ -317,6 +365,8 @@ function FoodScreen({ s, update, notify }: { s: State; update: Update; notify: (
         <Bar label="Fiber g" v={tot.fib} max={st.fiber} />
         <div className="muted small mono">carbs {Math.round(tot.c)}g · fat {Math.round(tot.f)}g</div>
       </div>
+
+      <ClaudeFood s={s} onLog={logMany} />
 
       <div className="window">
         <div className="win-title">QUICK ADD</div>
@@ -365,7 +415,7 @@ function FoodScreen({ s, update, notify }: { s: State; update: Update; notify: (
 }
 
 // ---------------- MORE ----------------
-function More({ s, update, setAll, owed }: { s: State; update: Update; setAll: (s: State) => void; owed: number }) {
+function More({ s, update, setAll, owed, lastSync }: { s: State; update: Update; setAll: (s: State) => void; owed: number; lastSync: number | null }) {
   const st = s.settings
   const [routine, setRoutine] = useState(s.routine.join('\n'))
   const set = <K extends keyof State['settings']>(k: K, v: State['settings'][K]) => update(x => ({ ...x, settings: { ...x.settings, [k]: v } }))
@@ -387,6 +437,8 @@ function More({ s, update, setAll, owed }: { s: State; update: Update; setAll: (
 
   return (
     <div className="screen">
+      <HealthSetup s={s} update={update} lastSync={lastSync} />
+      <ClaudeSetup s={s} update={update} />
       <div className="window">
         <div className="win-title">[ PLAYER ]</div>
         <label className="field"><span>Name</span><input defaultValue={st.name} onBlur={e => set('name', e.target.value || 'Player')} /></label>

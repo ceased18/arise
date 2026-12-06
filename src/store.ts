@@ -26,6 +26,8 @@ export interface Settings {
   anchor?: string
   anchorOffset?: 0 | 1
   sound: boolean
+  relay: string // ntfy.sh topic for Health sync; '' = off
+  claudeUrl: string // your ARISE Claude Project link
 }
 
 export interface State {
@@ -43,6 +45,7 @@ export interface State {
   log: LogLine[]
   reportSeen: string // Monday of the last week whose report was shown
   migrated: number
+  planPosted: number
 }
 
 // ---------- dates (local time, YYYY-MM-DD) ----------
@@ -98,6 +101,8 @@ export const initialState = (): State => ({
     steps: 10000,
     penalty: 10,
     sound: true,
+    relay: '',
+    claudeUrl: '',
     anchor: '2026-12-04',
     anchorOffset: 0,
   },
@@ -113,6 +118,7 @@ export const initialState = (): State => ({
   log: [],
   reportSeen: '',
   migrated: 1,
+  planPosted: 0,
 })
 
 const KEY = 'arise-state-v1'

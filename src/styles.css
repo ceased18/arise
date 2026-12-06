@@ -191,3 +191,13 @@ nav button.on { color: var(--glow); text-shadow: 0 0 8px var(--line); }
 .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
 .thumb img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 4px; border: 2px solid transparent; }
 .thumb.a img { border-color: var(--muted); } .thumb.b img { border-color: var(--glow); }
+
+/* setup */
+.steps { margin-top: 10px; }
+.steps h4 { font: 700 13px var(--mono); color: var(--glow); letter-spacing: .08em; margin: 16px 0 6px; }
+.steps ol, .steps ul { padding-left: 20px; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.steps ul ul { margin-top: 6px; }
+.code { display: flex; align-items: center; gap: 8px; justify-content: space-between; background: rgba(0,0,0,.45); border: 1px solid rgba(92,200,255,.3); border-radius: 6px; padding: 6px 6px 6px 10px; margin: 6px 0; }
+.code span { overflow-wrap: anywhere; }
+.code-line { background: rgba(0,0,0,.45); border-radius: 6px; padding: 8px; margin-top: 6px; overflow-wrap: anywhere; }
+a.btn { text-decoration: none; }
